@@ -99,7 +99,7 @@ func (i Account) loginAccess() ProductAccess {
 		product := i.Products[namespace]
 		// The platform access is never the login: a context's sign-in is its
 		// products', and the platform's session sits beside them.
-		if !product.Direct() || namespace == PlatformKey {
+		if !product.Direct() || i.IsPlatform(namespace) {
 			continue
 		}
 		access.Namespace = namespace
@@ -143,8 +143,10 @@ func (i Account) access(namespace string) (ProductAccess, bool) {
 		if i.Auth.Derivation() == DerivationTokenResource {
 			access.Resource = product.Audience
 		}
-		if namespace == login.Namespace ||
-			(slices.Equal(access.Scopes, login.Scopes) && access.Resource == login.Resource) {
+		// The platform keeps a session of its own even when a product asks for
+		// exactly its scopes, so ending it never ends the login session.
+		if !i.IsPlatform(namespace) && (namespace == login.Namespace ||
+			(slices.Equal(access.Scopes, login.Scopes) && access.Resource == login.Resource)) {
 			access.Strategy = StrategyDirect
 			access.SessionRef = login.SessionRef
 		} else {

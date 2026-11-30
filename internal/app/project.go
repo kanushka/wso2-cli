@@ -274,7 +274,7 @@ func (s Shell) projectUseCommand() *cobra.Command {
 					fmt.Sprintf("the %q project is being deleted", project.ID)).
 					WithRecovery(projectListNext + "select another.")
 			}
-			if err := s.recordProject(selected.Context.Name, project.ID); err != nil {
+			if _, err := s.updateProject(selected.Context, func(string) string { return project.ID }); err != nil {
 				return err
 			}
 			return output.Result(s.Streams.Out, mode, result.New(projectSchema).
@@ -285,30 +285,37 @@ func (s Shell) projectUseCommand() *cobra.Command {
 	}
 }
 
-// recordProject writes the project the named context selects, refusing when
-// the selected context changed meanwhile.
-func (s Shell) recordProject(name, project string) error {
+// updateProject sets the project the context selects to what change makes of
+// the one it selects now, read and written under one lock. It refuses when
+// the context is no longer the selected one, or now names another
+// organization, since a project belongs to one. It reports whether the
+// project changed.
+func (s Shell) updateProject(was contexts.Context, change func(current string) string) (bool, error) {
 	root, err := s.stateRoot()
 	if err != nil {
-		return err
+		return false, err
 	}
+	changed := false
 	err = contexts.Update(root, func(document contexts.Document) (contexts.Document, error) {
-		if still, err := document.Select(""); err != nil || still.Context.Name != name {
+		still, err := document.Select("")
+		if err != nil || still.Context.Name != was.Name || still.Context.Organization != was.Organization {
 			return document, problem.New(problem.CategoryUsage, "contexts.document_busy",
 				"the selected context changed while the project was being set").
 				WithRecovery("Run the same wso2 project command again.")
 		}
 		for i := range document.Contexts {
-			if document.Contexts[i].Name == name {
-				document.Contexts[i].Project = project
+			if document.Contexts[i].Name == was.Name {
+				next := change(document.Contexts[i].Project)
+				changed = next != document.Contexts[i].Project
+				document.Contexts[i].Project = next
 			}
 		}
 		return document, nil
 	})
 	if err != nil {
-		return s.explainWriteRefusal(root, err)
+		return false, s.explainWriteRefusal(root, err)
 	}
-	return nil
+	return changed, nil
 }
 
 func (s Shell) projectCurrentCommand() *cobra.Command {
@@ -504,10 +511,18 @@ func (s Shell) projectDeleteCommand() *cobra.Command {
 				"delete the "+strconv.Quote(project.ID)+" project"); err != nil {
 				return err
 			}
-			if selected.Context.Project == project.ID {
-				if err := s.recordProject(selected.Context.Name, ""); err != nil {
-					return err
+			// Compared under the lock, so a selection made while the delete
+			// waited for its answer is kept.
+			cleared, err := s.updateProject(selected.Context, func(current string) string {
+				if current == project.ID {
+					return ""
 				}
+				return current
+			})
+			if err != nil {
+				return err
+			}
+			if cleared {
 				if _, err := fmt.Fprintf(s.Streams.Err, "The %q context no longer selects a project.\n",
 					selected.Context.Name); err != nil {
 					return err

@@ -507,13 +507,14 @@ func (s Shell) orgUseCloud(mode output.Mode, root string, selected contexts.Sele
 	}
 	if err == nil {
 		// The project was selected in the organization the context records,
-		// or, when it records none, the one its sign-in was issued in.
+		// or, when it records none, the one its sign-in was issued in. When
+		// neither is known, the project may belong to any, so it goes.
 		previous := selected.Context.Organization
 		if previous == "" {
 			previous = current.ID
 		}
 		var cleared string
-		cleared, err = s.recordOrganization(root, name, id, previous != "" && id != previous)
+		cleared, err = s.recordOrganization(root, name, id, previous == "" || id != previous)
 		if err == nil {
 			s.reportClearedProject(name, cleared)
 		}
@@ -575,7 +576,7 @@ func (s Shell) reportClearedProject(name, project string) {
 	if project == "" {
 		return
 	}
-	_, _ = fmt.Fprintf(s.Streams.Err, "Cleared the %q context's project %q, which belongs to the previous "+
+	_, _ = fmt.Fprintf(s.Streams.Err, "Cleared the %q context's project %q: a project belongs to one "+
 		"organization. Run wso2 project use <project> to select one in this organization.\n", name, project)
 }
 

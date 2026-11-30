@@ -39,6 +39,12 @@ func (i Account) HasPlatform() bool {
 		(i.Auth.Kind == KindOAuthBrowser || i.Auth.Kind == KindOAuthDevice)
 }
 
+// IsPlatform reports whether namespace names the account's platform access
+// rather than a product: on any other account a product may be called cloud.
+func (i Account) IsPlatform(namespace string) bool {
+	return namespace == PlatformKey && i.HasPlatform()
+}
+
 // WithPlatform is the account with its platform access recorded at endpoint
 // beside its products, for a broker to serve. The context is not changed.
 func (i Account) WithPlatform(endpoint string) Account {

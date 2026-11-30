@@ -163,7 +163,7 @@ func (s Shell) logout(flags logoutFlags) error {
 		}
 		// The platform session exists only once a project command ran, so it
 		// is named only when there was one to end.
-		if access.Namespace == contexts.PlatformKey && !outcome.sessionEnded {
+		if selected.Identity.IsPlatform(access.Namespace) && !outcome.sessionEnded {
 			continue
 		}
 		products = append(products, access.Namespace+" "+state)

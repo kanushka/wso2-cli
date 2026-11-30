@@ -396,6 +396,9 @@ func TestProjectCommandsNeedingDifferentScopesShareOnePlatformSession(t *testing
 	login, _ := newSignedInProjects(t, "retail", "Retail")
 	login.run(t, "project", "list")
 	login.run(t, "project", "create", "Orders")
+	if strings.Contains(login.errOut.String(), "Authorized") {
+		t.Errorf("project create authorized the platform again after project list:\n%s", login.errOut)
+	}
 
 	login.run(t, "project", "list")
 

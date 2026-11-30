@@ -300,7 +300,7 @@ func (s Shell) doctor(command *cobra.Command, online bool) error {
 			for _, access := range selected.Identity.Accesses() {
 				// The platform session is established by the first project
 				// command, not by a login, so its absence is no finding.
-				if access.Namespace == contexts.PlatformKey {
+				if selected.Identity.IsPlatform(access.Namespace) {
 					continue
 				}
 				name := access.Namespace

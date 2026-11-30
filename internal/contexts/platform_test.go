@@ -90,3 +90,30 @@ func TestAWSO2CloudContextCannotRecordAProductUnderThePlatformsKey(t *testing.T)
 		t.Errorf("saving a cloud product on a WSO2 Cloud context: %v, want a refusal naming the platform", err)
 	}
 }
+
+func TestAProductCalledCloudOffWSO2CloudIsAnOrdinaryProduct(t *testing.T) {
+	account := cloudAccount(map[string]contexts.Product{
+		contexts.PlatformKey: {Endpoint: "https://cloud.example", Audience: "https://cloud.example",
+			Scopes: []string{"cloud:read"}},
+	})
+	account.Type = contexts.TypeOnprem
+
+	if login := account.LoginAccess(); login.Namespace != contexts.PlatformKey {
+		t.Errorf("login access = %+v, want the cloud product it records", login)
+	}
+	if account.IsPlatform(contexts.PlatformKey) {
+		t.Error("an on-premises product called cloud was taken for the platform")
+	}
+}
+
+func TestThePlatformKeepsItsOwnSessionWhenAProductAsksForItsScopes(t *testing.T) {
+	account := cloudAccount(map[string]contexts.Product{
+		"apim": {Endpoint: "https://apim.example", Audience: contexts.PlatformAudience, Scopes: contexts.PlatformScopes},
+	})
+	account.Auth.Narrowing = contexts.DerivationTokenResource
+
+	access, _ := account.PlatformAccess()
+	if access.SessionRef == account.LoginAccess().SessionRef || access.Strategy != contexts.StrategySibling {
+		t.Errorf("platform access = %+v; it must keep a session of its own", access)
+	}
+}

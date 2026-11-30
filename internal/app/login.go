@@ -503,16 +503,16 @@ func (s Shell) loginAccesses(selected contexts.Selection, flags loginFlags) ([]c
 		if err := checkLoginAccessBinds(selected.Identity); err != nil {
 			return nil, err
 		}
-		return withoutPlatform(selected.Identity.Accesses()), nil
+		return withoutPlatform(selected.Identity, selected.Identity.Accesses()), nil
 	}
 }
 
 // withoutPlatform drops a WSO2 Cloud context's platform access, which the
 // first project command establishes instead, so a login authorizes nothing a
 // user who never touches projects would need.
-func withoutPlatform(accesses []contexts.ProductAccess) []contexts.ProductAccess {
+func withoutPlatform(identity contexts.Account, accesses []contexts.ProductAccess) []contexts.ProductAccess {
 	return slices.DeleteFunc(accesses, func(access contexts.ProductAccess) bool {
-		return access.Namespace == contexts.PlatformKey
+		return identity.IsPlatform(access.Namespace)
 	})
 }
 
