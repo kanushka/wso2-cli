@@ -251,7 +251,7 @@ func (s Shell) projectUseCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "use <project>",
 		Short: "Select a project, by id or display name, for the selected context.",
-		Args:  exactlyOneArgument("a project id or name", projectListNext+"wso2 project use <project>."),
+		Args:  exactlyOneArgument("a project id or name", projectListNext+"wso2 project use <project>.", projectUseUsage),
 		RunE: func(command *cobra.Command, args []string) error {
 			mode, err := s.shellOutputMode(command)
 			if err != nil {
@@ -364,7 +364,7 @@ func (s Shell) projectCreateCommand() *cobra.Command {
 		Long: "Create a project in the organization.\n\n" +
 			"Its id is derived from the display name, as the WSO2 Cloud console derives it, unless --id " +
 			"names one. Creating a project does not select it.",
-		Args: exactlyOneArgument("the project's display name", projectCreateUsage),
+		Args: exactlyOneArgument("the project's display name", projectCreateUsage, projectCreateUsage),
 		RunE: func(command *cobra.Command, args []string) error {
 			mode, err := s.shellOutputMode(command)
 			if err != nil {
@@ -484,7 +484,7 @@ func (s Shell) projectDeleteCommand() *cobra.Command {
 			"WSO2 Cloud refuses to delete a project that still holds APIs, integrations or other items. " +
 			"An accepted delete finishes in the background. Deleting the project the selected context " +
 			"selects clears that selection.",
-		Args: exactlyOneArgument("a project id or name", projectListNext+"wso2 project delete <project>."),
+		Args: exactlyOneArgument("a project id or name", projectListNext+"wso2 project delete <project> [--yes].", projectDeleteUsage),
 		RunE: func(command *cobra.Command, args []string) error {
 			mode, err := s.shellOutputMode(command)
 			if err != nil {
