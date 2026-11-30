@@ -391,3 +391,16 @@ func TestProjectListRefusesACursorThatNeverAdvances(t *testing.T) {
 
 	login.runFailing(t, exit.ProductService, "project", "list")
 }
+
+func TestProjectCommandsNeedingDifferentScopesShareOnePlatformSession(t *testing.T) {
+	login, _ := newSignedInProjects(t, "retail", "Retail")
+	login.run(t, "project", "list")
+	login.run(t, "project", "create", "Orders")
+
+	login.run(t, "project", "list")
+
+	if strings.Contains(login.errOut.String(), "Authorized") {
+		t.Errorf("a project command authorized the platform again after another asked for a different scope:\n%s",
+			login.errOut)
+	}
+}

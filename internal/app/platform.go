@@ -25,11 +25,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/wso2/wso2-cli/internal/auth"
 	"github.com/wso2/wso2-cli/internal/auth/issuertrust"
+	"github.com/wso2/wso2-cli/internal/auth/session"
 	"github.com/wso2/wso2-cli/internal/auth/trustedhttp"
 	"github.com/wso2/wso2-cli/internal/contexts"
 	"github.com/wso2/wso2-cli/internal/modules"
@@ -86,21 +88,42 @@ func (s Shell) platform(action string, scopes ...string) (platformClient, contex
 		StateRoot:    root,
 	}
 	broker.EstablishSession = s.sessionEstablisher(served, contexts.PlatformKey, false)
-	grant, err := broker.Acquire(auth.Request{Audience: contexts.PlatformAudience, Scopes: scopes})
+	// Every command asks for the whole record, narrowed to what the sign-in
+	// was granted: a session renewed for one command's scope alone would no
+	// longer match the record, and the next command would authorize it again.
+	grant, err := broker.Acquire(auth.Request{Audience: contexts.PlatformAudience})
 	if err != nil {
 		var denied auth.Denial
-		if errors.As(err, &denied) && denied.Problem.Code == "auth.scope_not_granted" {
-			return platformClient{}, selected, problem.New(problem.CategoryAuthPolicy, "auth.platform_forbidden",
-				fmt.Sprintf("your role in this organization does not allow you to %s", action)).
-				WithRecovery(fmt.Sprintf("Ask an administrator of the organization for a role that carries %s, "+
-					"then run wso2 login and retry.", strings.Join(scopes, " and ")))
-		}
 		if errors.As(err, &denied) {
 			return platformClient{}, selected, denied.Reported()
 		}
 		return platformClient{}, selected, err
 	}
+	if withheld := withheldPlatformScopes(root, served, scopes); len(withheld) > 0 {
+		return platformClient{}, selected, problem.New(problem.CategoryAuthPolicy, "auth.platform_forbidden",
+			fmt.Sprintf("your role in this organization does not allow you to %s", action)).
+			WithRecovery(fmt.Sprintf("Ask an administrator of the organization for a role that carries %s, "+
+				"then run wso2 login and retry.", strings.Join(withheld, " and ")))
+	}
 	return platformClient{endpoint: endpoint, token: grant.Token, client: trustedhttp.Client(nil)}, selected, nil
+}
+
+// withheldPlatformScopes are the scopes a command needs that the platform
+// session's sign-in was not granted. A session that does not say what it was
+// granted withholds nothing here; the service refuses what it must.
+func withheldPlatformScopes(root string, served contexts.Selection, needed []string) []string {
+	access, _ := served.Identity.Access(contexts.PlatformKey)
+	stored, err := session.Store{StateRoot: root}.Load(access.SessionRef)
+	if err != nil || stored.Granted == nil {
+		return nil
+	}
+	var withheld []string
+	for _, scope := range needed {
+		if !slices.Contains(stored.Granted, scope) {
+			withheld = append(withheld, scope)
+		}
+	}
+	return withheld
 }
 
 // requirePlatform refuses a context that does not reach WSO2 Cloud's platform
