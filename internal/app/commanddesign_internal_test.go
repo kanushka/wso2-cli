@@ -127,7 +127,9 @@ type designedCommand struct {
 	path      []string
 	aliases   []string
 	short     string
-	leaf      bool
+	// operation is a command that runs: a leaf, or a module command
+	// declared runnable that also has children.
+	operation bool
 	flags     []commandtree.Flag
 }
 
@@ -186,7 +188,7 @@ func (s *designSurface) addTree(namespace string, tree commandtree.Tree) {
 		}
 		s.commands = append(s.commands, designedCommand{
 			namespace: namespace, path: command.Path, aliases: command.Aliases, short: command.Short,
-			leaf: !visibleChildren[strings.Join(command.Path, " ")], flags: command.Flags,
+			operation: command.Runnable || !visibleChildren[strings.Join(command.Path, " ")], flags: command.Flags,
 		})
 	}
 }
@@ -239,7 +241,9 @@ func TestTheCommandDesignCheckCatchesEachRule(t *testing.T) {
 		{Path: []string{"widget", "get-token"}, Short: "Shows a widget's token.", Runnable: true},
 		{Path: []string{"widget", "fetch"}, Short: "Lists widgets.", Runnable: true},
 		{Path: []string{"widget", "show"}, Short: "This command shows one widget.", Runnable: true,
-			Aliases: []string{"describe"}},
+			Aliases: []string{"describe", "fetch"}},
+		{Path: []string{"widget", "get-status"}, Short: "Shows a widget's status.", Runnable: true},
+		{Path: []string{"widget", "get-status", "history"}, Short: "Lists a widget's past states.", Runnable: true},
 		{Path: []string{"widget", "delete"}, Short: "Deletes a widget.", Runnable: true,
 			Flags: []commandtree.Flag{flag("force", false)}},
 		{Path: []string{"widget", "list"}, Short: "Widget listing command", Runnable: true,
@@ -247,7 +251,9 @@ func TestTheCommandDesignCheckCatchesEachRule(t *testing.T) {
 				flag("client-secret-variable", true), flag("key-file", true), flag("project", false),
 				flag("help", false)}},
 		{Path: []string{"widget", "update"}, Short: "Updates a widget.", Runnable: true,
-			Flags: []commandtree.Flag{flag("project", true), flag("yes", false)}},
+			Flags: []commandtree.Flag{flag("project", true), flag("yes", false), flag("verbosity", false)}},
+		{Path: []string{"widget", "create"}, Short: "Creates a widget.", Runnable: true,
+			Flags: []commandtree.Flag{{Name: "verbosity", Type: "count", NoOptDefault: "+1"}}},
 		{Path: []string{"widget", "archive"}, Short: "Work with archived widgets."},
 		{Path: []string{"widget", "archive", "list"}, Short: "Lists archived widgets.", Runnable: true, Hidden: true},
 		{Path: []string{"acme-gadget", "list"}, Short: "Lists gadgets.", Runnable: true},
@@ -261,6 +267,10 @@ func TestTheCommandDesignCheckCatchesEachRule(t *testing.T) {
 		"rule 3: wso2 acme widget fetch",
 		"rule 3: wso2 acme widget archive",
 		"rule 3: wso2 acme widget show alias describe",
+		"rule 3: wso2 acme widget show alias fetch",
+		"rule 3: wso2 acme widget get-status",
+		"rule 3: wso2 acme widget get-status history",
+		"rule 5 type: --verbosity (bool, count)",
 		"rule 4: wso2 acme acme-gadget list",
 		"rule 5 spelling: wso2 acme widget list --projectId",
 		"rule 5 reserved: wso2 acme widget list --output",
@@ -294,14 +304,14 @@ func (s designSurface) findings() map[string]string {
 	}
 	for _, command := range s.commands {
 		name := command.name()
-		if command.leaf && len(command.path) > 0 {
+		if command.operation && len(command.path) > 0 {
 			action := command.path[len(command.path)-1]
 			if problem := verbProblem(action); problem != "" {
 				add("rule 3: "+name, name+": "+problem)
 			}
 			for _, alias := range command.aliases {
-				if replacement, rejected := rejectedVerb(alias); rejected {
-					add("rule 3: "+name+" alias "+alias, fmt.Sprintf("%s: the alias %q is a verb this CLI does not use; %q is", name, alias, replacement))
+				if problem := verbProblem(alias); problem != "" {
+					add("rule 3: "+name+" alias "+alias, name+": alias: "+problem)
 				}
 			}
 			if (action == "delete" || action == "remove") &&
@@ -395,11 +405,7 @@ func consistentFlags(commands []designedCommand) map[string]string {
 	for _, command := range commands {
 		for _, flag := range command.flags {
 			where := command.name()
-			flagType := flag.Type
-			if !flag.TakesValue() {
-				flagType = commandtree.TypeBool
-			}
-			record(types, flag.Name, flagType, where)
+			record(types, flag.Name, flag.Type, where)
 			if flag.Shorthand != "" {
 				record(shorthands, flag.Name, flag.Shorthand, where)
 				record(namesByShorthand, flag.Shorthand, flag.Name, where)
@@ -488,6 +494,7 @@ func moduleTrees(t *testing.T) map[string]commandtree.Tree {
 		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err != nil {
 			continue
 		}
+		statSources(t, dir)
 		binaries := t.TempDir()
 		build := exec.Command("go", "build", "-o", binaries+string(os.PathSeparator), "./cmd/...")
 		build.Dir = dir
@@ -510,6 +517,24 @@ func moduleTrees(t *testing.T) map[string]commandtree.Tree {
 		t.Fatal("no module under modules/ declared a tree")
 	}
 	return trees
+}
+
+// statSources stats every file of a module. The go command keys a cached test
+// result on the files the test itself opens or stats, and the module is read
+// by a child build it cannot see, so without this an edit to a module's
+// commands would replay a cached pass.
+func statSources(t *testing.T, dir string) {
+	t.Helper()
+	err := filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		_, err = os.Stat(path)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("reading %s: %v", dir, err)
+	}
 }
 
 func declaredModuleTree(t *testing.T, executable string) module.Declaration {
