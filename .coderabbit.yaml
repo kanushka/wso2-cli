@@ -1,0 +1,47 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+inheritance: true
+
+knowledge_base:
+  code_guidelines:
+    filePatterns:
+      - docs/guides/command-design.md
+
+reviews:
+  auto_approvals:
+    enabled: true
+  path_instructions:
+    - path: "internal/app/**"
+      instructions: >-
+        When this change adds or renames a shell command, flag, or command
+        description, check it against docs/guides/command-design.md: the ten
+        rules and the "Review a new command" checklist. Existing commands that
+        the change leaves untouched keep their names.
+    - path: "modules/**"
+      instructions: >-
+        When this change adds or renames a product command, flag, or command
+        description (in the module's command tree or module.json), check it
+        against docs/guides/command-design.md: the ten rules and the "Review a
+        new command" checklist. Existing commands that the change leaves
+        untouched keep their names.
+  pre_merge_checks:
+    override_requested_reviewers_only: true
+    custom_checks:
+      - name: Command design rules
+        mode: error
+        instructions: |
+          Scope: only commands, flags, and command descriptions that this pull request adds or renames, in the shell (internal/app) or in a product module (modules/, including module.json). If the pull request adds or renames none, the check passes. Commands the pull request leaves unchanged pass even when they predate the rules.
+
+          Source of truth: docs/guides/command-design.md. Fail the check if any added or renamed command breaks one of these, and name the command and the rule:
+
+          1. The path is namespace, then resource noun(s), then the action last. A resource noun may be skipped only when the action applies to the whole product (for example `status`). Fail on verb-first or hyphen-joined forms such as `list-apis` or `create-gateway-token`.
+          2. Every resource noun is singular, including for `list`.
+          3. Standard verbs only: `list` (not ls, get-all), `show` (not get, describe, view), `create` (not add, new), `update` (not edit, set), `delete` (not remove, rm). A product verb such as deploy, invoke, or publish is allowed when it names a distinct operation. Fail if one command family gets two verbs for the same operation.
+          4. No noun repeats the namespace (fail on `am am-agent`, `intg intg-component`).
+          5. Flags are lowercase and hyphenated; the same choice uses the same flag name as existing commands (for example `--project`, `--file`/`-f`, `--gateway-id`). A module never declares `--output`, `--context`, `--no-input`, `--verbose`, or `--help`.
+          6. No flag takes a secret value (password, secret, token, key). A secret is passed by naming an environment variable.
+          7. A destructive command asks for confirmation at a terminal, accepts `--yes` (not `--force`), and under `--no-input` or a non-terminal input is refused with `shell.non_interactive` and a recovery that names `--yes`.
+          8. A module command returns a typed result for the shell to render and never writes to standard output.
+          9. Errors use a stable `<namespace>.<snake_case>` code and their message states the recovery.
+          10. Every command description starts with a verb ("Lists the APIs of one project.", not "API listing command").
+
+          Pass otherwise.
