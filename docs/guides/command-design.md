@@ -267,6 +267,14 @@ Before merging, check these points against both the command tree and its docs:
 6. Every refusal carries a code and a recovery, and a destructive action
    asks, takes `--yes`, and is refused under `--no-input` without it.
 
+`TestEveryCommandFollowsTheCommandDesignGuide` in
+`internal/app/commanddesign_internal_test.go` checks rules 3 to 7 and 10
+against the shell's tree and the tree every module under `modules/` declares,
+and fails the build on a break. A new action verb goes into its verb table in
+the same change as the command. Commands that predate this guide are listed
+there by name, and that list only shrinks. Ownership, singular nouns, and
+rules 8 and 9 stay with review.
+
 See the [command reference](../reference/commands.md) for existing shell
 commands and the [module guide](build-module-quickstart.md) for declaring a
 product command tree.
