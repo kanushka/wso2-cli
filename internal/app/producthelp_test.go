@@ -127,7 +127,7 @@ func TestProductHelpShowsTheArgumentsALeafDeclares(t *testing.T) {
 	if code := shell.Run([]string{"help", "context", "use", "--output", "json"}); code != exit.OK {
 		t.Fatalf("exit code = %d, want %d; stderr: %s", code, exit.OK, errOut)
 	}
-	if want := `"arguments": "<name>"`; !strings.Contains(out.String(), want) {
+	if want := `"arguments": "[<name>]"`; !strings.Contains(out.String(), want) {
 		t.Errorf("the shell's JSON help does not contain %s:\n%s", want, out)
 	}
 }
