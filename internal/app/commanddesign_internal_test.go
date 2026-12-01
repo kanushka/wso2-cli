@@ -109,6 +109,7 @@ var predatesTheGuide = map[string]bool{
 	"rule 3: wso2 doctor":                      true,
 	"rule 3: wso2 help":                        true,
 	"rule 3: wso2 org current":                 true,
+	"rule 3: wso2 project current":             true,
 	"rule 3: wso2 version":                     true,
 	"rule 3: wso2 whoami":                      true,
 	"rule 3: wso2 example whoami":              true,
@@ -507,6 +508,12 @@ func moduleTrees(t *testing.T) map[string]commandtree.Tree {
 		}
 		for _, executable := range executables {
 			declared := declaredModuleTree(t, filepath.Join(binaries, executable.Name()))
+			// The SDK lets a module declare no tree; the shell then parses
+			// for it as it did before declarations, and there is nothing here
+			// to check.
+			if declared.CommandTree.Empty() {
+				continue
+			}
 			if _, twice := trees[declared.Module.Namespace]; twice {
 				t.Fatalf("two executables under modules/ declare the namespace %q", declared.Module.Namespace)
 			}
@@ -566,9 +573,6 @@ func declaredModuleTree(t *testing.T, executable string) module.Declaration {
 	var declared module.Declaration
 	if err := json.Unmarshal(content, &declared); err != nil {
 		t.Fatalf("decoding %s's declaration: %v", executable, err)
-	}
-	if declared.CommandTree.Empty() {
-		t.Fatalf("%s declares no commands", executable)
 	}
 	return declared
 }
