@@ -539,13 +539,25 @@ func statSources(t *testing.T, dir string) {
 
 func declaredModuleTree(t *testing.T, executable string) module.Declaration {
 	t.Helper()
-	declarationFile := filepath.Join(t.TempDir(), "declaration.json")
+	scratch := t.TempDir()
+	declarationFile := filepath.Join(scratch, "declaration.json")
+	// Output goes to a file, not a pipe, as the installer's does: a pipe a
+	// module's child process still holds would keep Wait past the timeout.
+	output, err := os.Create(filepath.Join(scratch, "output.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = output.Close() }()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	declare := exec.CommandContext(ctx, executable)
+	declare.Dir = filepath.Dir(executable)
 	declare.Env = append(modules.DeclarationEnvironment(), module.CommandTreeEnv+"="+declarationFile)
-	if output, err := declare.CombinedOutput(); err != nil {
-		t.Fatalf("asking %s to declare its tree: %v\n%s", executable, err, output)
+	declare.Stdout, declare.Stderr = output, output
+	declare.WaitDelay = time.Second
+	if err := declare.Run(); err != nil {
+		written, _ := os.ReadFile(output.Name())
+		t.Fatalf("asking %s to declare its tree: %v\n%s", executable, err, written)
 	}
 	content, err := os.ReadFile(declarationFile)
 	if err != nil {
