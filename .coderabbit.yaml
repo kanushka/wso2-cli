@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+inheritance: true
+
+knowledge_base:
+  code_guidelines:
+    filePatterns:
+      - docs/guides/command-design.md
+
+reviews:
+  auto_approvals:
+    enabled: true
