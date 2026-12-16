@@ -126,7 +126,7 @@ func TestDeploymentShowTakesAnEnvironmentByItsDisplayName(t *testing.T) {
 		t.Errorf("the deployment was read with %q, want the environment's ID", stub.query)
 	}
 	want := []struct{ name, value string }{
-		{"integration", "order-api"}, {"environment", "development"}, {"status", "ACTIVE"},
+		{"integration", "order-api"}, {"environment", "development"}, {"status", "ACTIVE"}, {"reason", "-"},
 		{"release", "order-api-r3"}, {"build", "order-api-workflow-b2"}, {"commit", "01234567"},
 		{"deployed", "2026-10-27T11:00:00Z"}, {"schedule", "-"},
 	}
@@ -135,6 +135,64 @@ func TestDeploymentShowTakesAnEnvironmentByItsDisplayName(t *testing.T) {
 		if got.Name != w.name || got.Value != w.value {
 			t.Errorf("field %d = %s=%q, want %s=%q", i, got.Name, got.Value, w.name, w.value)
 		}
+	}
+}
+
+// renderingFailed is the health check of a release the platform could not
+// render: the Ready condition's reason and message.
+const renderingFailed = `{"environment":"development","syncStatus":"RenderingFailed",
+  "syncMessage":"component type validation failed: Service components must have at least one endpoint."}`
+
+func TestDeploymentShowOfAFailedReleaseSaysWhyAndHowToFixIt(t *testing.T) {
+	stub := newPlatformStub(t, deploymentRoutes(map[string]stubRoute{
+		"GET /components/order-api/deployments?environmentId=development": {status: http.StatusOK,
+			body: `{"releaseId":"order-api-r4","deploymentStatusV2":"ERROR"}`},
+		"GET /components/order-api/environments/development/health-check": {status: http.StatusOK, body: renderingFailed},
+	}))
+
+	outcome := run([]string{"integration", "deployment", "show"}, []string{"order-api", "--env", "development"}, stub.endpoint(),
+		&testkit.Access{Token: "t"})
+
+	if outcome.Err != nil || outcome.Problem != nil {
+		t.Fatalf("deployment show failed: %v %v", outcome.Err, outcome.Problem)
+	}
+	want := "RenderingFailed: component type validation failed: Service components must have at least one endpoint."
+	if field(outcome, "reason") != want {
+		t.Errorf("reason = %q, want %q", field(outcome, "reason"), want)
+	}
+	if next := field(outcome, NextField); !strings.Contains(next, "choreo intg integration build run order-api") {
+		t.Errorf("next = %q, want it to name a new build", next)
+	}
+}
+
+// The reason is read only for a release in ERROR, and one the API cannot give
+// leaves the status as it was read.
+func TestDeploymentShowReadsAReasonOnlyForAFailedRelease(t *testing.T) {
+	stub := newPlatformStub(t, deploymentRoutes(nil))
+
+	run([]string{"integration", "deployment", "show"}, []string{"order-api", "--env", "development"}, stub.endpoint(),
+		&testkit.Access{Token: "t"})
+
+	for _, path := range stub.paths {
+		if strings.HasSuffix(path, "/health-check") {
+			t.Errorf("an ACTIVE release read %s", path)
+		}
+	}
+
+	stub = newPlatformStub(t, deploymentRoutes(map[string]stubRoute{
+		"GET /components/order-api/deployments?environmentId=development": {status: http.StatusOK,
+			body: `{"releaseId":"order-api-r4","deploymentStatusV2":"ERROR"}`},
+		"GET /components/order-api/environments/development/health-check": {status: http.StatusForbidden, body: `{}`},
+	}))
+
+	outcome := run([]string{"integration", "deployment", "show"}, []string{"order-api", "--env", "development"}, stub.endpoint(),
+		&testkit.Access{Token: "t"})
+
+	if outcome.Err != nil || outcome.Problem != nil {
+		t.Fatalf("deployment show failed on an unreadable reason: %v %v", outcome.Err, outcome.Problem)
+	}
+	if field(outcome, "status") != "ERROR" || field(outcome, "reason") != "-" {
+		t.Errorf("status %q reason %q, want ERROR and -", field(outcome, "status"), field(outcome, "reason"))
 	}
 }
 
@@ -473,7 +531,7 @@ func TestDeploymentCommandsNeedAnEnvironment(t *testing.T) {
 	}
 
 	for _, command := range [][]string{{"integration", "stop"}, {"integration", "redeploy"},
-		{"integration", "deployment", "show"}} {
+		{"integration", "deployment", "show"}, {"integration", "endpoint", "list"}} {
 		stub := newPlatformStub(t, nil)
 
 		outcome := run(command, []string{"order-api"}, stub.endpoint(), &testkit.Access{Token: "t"})

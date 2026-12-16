@@ -168,7 +168,7 @@ func waitForRestart(ctx context.Context, client platform.Client, integrationID, 
 		}
 		current = found
 		if found.Status == "ERROR" {
-			return false, rolloutFailed(integrationID, named, environmentID, found)
+			return false, rolloutFailed(ctx, client, integrationID, named, environmentID, found)
 		}
 		return found.Status != "ACTIVE", nil
 	})
@@ -209,7 +209,7 @@ func waitUntilActive(ctx context.Context, client platform.Client, integrationID,
 		case found.Status == "ACTIVE":
 			return true, nil
 		case failed && time.Since(failedSince) >= failedSettle:
-			return false, rolloutFailed(integrationID, named, environmentID, found)
+			return false, rolloutFailed(ctx, client, integrationID, named, environmentID, found)
 		default:
 			return false, nil
 		}
@@ -217,7 +217,7 @@ func waitUntilActive(ctx context.Context, client platform.Client, integrationID,
 	// A wait that runs out on a failed status, before failedSettle has passed,
 	// ends on that failure: the logs say more than where things stand.
 	if errors.Is(err, errWaitTimeout) && want.matches(current) && slices.Contains(want.failed, current.Status) {
-		return current, rolloutFailed(integrationID, named, environmentID, current)
+		return current, rolloutFailed(ctx, client, integrationID, named, environmentID, current)
 	}
 	if errors.Is(err, errWaitTimeout) {
 		return current, problem.New(problem.CategoryProductService, "intg.wait_timeout",
@@ -229,8 +229,24 @@ func waitUntilActive(ctx context.Context, client platform.Client, integrationID,
 }
 
 // rolloutFailed is a release that ended in a status it cannot leave by itself.
-func rolloutFailed(integrationID, named, environmentID string, found deployment) error {
-	return problem.New(problem.CategoryProductService, "intg.deployment_failed",
-		"the release "+found.Release+" of "+integrationID+" is "+found.Status+" in "+environmentID).
-		WithRecovery("Run choreo intg integration logs " + named + " --env " + environmentID + " to see why.")
+// An ERROR release whose failure the API reports names it, and the fix: a
+// failure to render or apply the release writes no log lines to read.
+func rolloutFailed(ctx context.Context, client platform.Client, integrationID, named, environmentID string,
+	found deployment) error {
+	message := "the release " + found.Release + " of " + integrationID + " is " + found.Status + " in " + environmentID
+	recovery := "Run choreo intg integration logs " + named + " --env " + environmentID + " to see why."
+	if found.Status == "ERROR" {
+		if reason := releaseFailure(ctx, client, integrationID, environmentID); reason != "" {
+			message += ": " + reason
+			recovery = fixAndRebuild(named)
+		}
+	}
+	return problem.New(problem.CategoryProductService, "intg.deployment_failed", message).WithRecovery(recovery)
+}
+
+// fixAndRebuild is the recovery from a release the platform failed to render
+// or apply: the source has to change, so the next release needs a new build.
+func fixAndRebuild(named string) string {
+	return "Fix what the reason names in the integration's source, push it, then run choreo intg integration build run " +
+		named + " --wait and deploy the new build."
 }

@@ -164,6 +164,27 @@ func currentDeployment(ctx context.Context, client platform.Client, integrationI
 	return found, nil
 }
 
+// releaseFailure reads why the release integrationID runs in environmentID is
+// ERROR: the reason and message of its Ready condition, which the API reports
+// on the environment's health check (a failed render, such as a component type
+// rule the workload breaks, writes no log lines). It is empty when the API
+// reports no failure, and when the read fails: the reason only adds to a status
+// already read, so it never hides it.
+func releaseFailure(ctx context.Context, client platform.Client, integrationID, environmentID string) string {
+	var check struct {
+		Reason  string `json:"syncStatus"`
+		Message string `json:"syncMessage"`
+	}
+	path := integrationPath(integrationID) + "/environments/" + url.PathEscape(environmentID) + "/health-check"
+	if err := client.Get(ctx, path, &check); err != nil || check.Reason == "" {
+		return ""
+	}
+	if check.Message == "" {
+		return check.Reason
+	}
+	return check.Reason + ": " + check.Message
+}
+
 // pipelineOf reads the project's deployment pipeline and where it starts: the
 // promotion source that is never itself a target, as the API picks it for a
 // first deploy. Both are empty for a project with no pipeline, and entry is
@@ -335,7 +356,15 @@ func deploymentShow(command *cobra.Command, flags *integrationEnvironmentFlags) 
 		if err != nil {
 			return result.Result{}, err
 		}
-		next := "Run choreo intg integration deployment list " + named + " to see every environment."
+		next := "Run choreo intg integration endpoint list " + named + " --env " + env.ID +
+			" to see its URLs there, or choreo intg integration deployment list " + named + " to see every environment."
+		reason := ""
+		if d.deployed() && d.Status == "ERROR" {
+			reason = releaseFailure(ctx, client, integrationID, env.ID)
+		}
+		if reason != "" {
+			next = fixAndRebuild(named)
+		}
 		if !d.deployed() {
 			next = "Nothing is deployed there. Run choreo intg integration deploy " + named + " --env " + env.ID +
 				" if the project's pipeline starts there, or choreo intg integration promote " + named +
@@ -345,6 +374,7 @@ func deploymentShow(command *cobra.Command, flags *integrationEnvironmentFlags) 
 			With("integration", "Integration", integrationID).
 			With("environment", "Environment", env.ID).
 			With("status", "Status", d.status()).
+			With("reason", "Reason", orDash(reason)).
 			With("release", "Release", orDash(d.Release)).
 			With("build", "Build", d.buildName()).
 			With("commit", "Commit", d.commit()).
@@ -476,7 +506,8 @@ func integrationDeploy(command *cobra.Command, flags *integrationDeployFlags) mo
 				return result.Result{}, err
 			}
 			release, status = running.Release, running.Status
-			next = "Run choreo intg integration logs " + named + " --env " + env.ID + " to see what it does."
+			next = "Run choreo intg integration endpoint list " + named + " --env " + env.ID + " to see its URLs, or " +
+				"choreo intg integration logs " + named + " --env " + env.ID + " to see what it does."
 		}
 		return withIntegrationConsole(result.New(DeploySchema).
 			With("integration", "Integration", integrationID).
@@ -616,7 +647,8 @@ func integrationPromote(command *cobra.Command, flags *integrationPromoteFlags) 
 				return result.Result{}, err
 			}
 			status = running.Status
-			next = "Run choreo intg integration logs " + named + " --env " + to.ID + " to see what it does."
+			next = "Run choreo intg integration endpoint list " + named + " --env " + to.ID + " to see its URLs, or " +
+				"choreo intg integration logs " + named + " --env " + to.ID + " to see what it does."
 		}
 		return result.New(PromotionSchema).
 			With("integration", "Integration", integrationID).
@@ -633,8 +665,16 @@ func integrationPromote(command *cobra.Command, flags *integrationPromoteFlags) 
 // integration the argument names in the project in use.
 func resolvedEnvironment(ctx context.Context, command *cobra.Command, request module.Request,
 	flags *integrationEnvironmentFlags, verb string) (integration, platform.Client, environment, error) {
-	recovery := "Run choreo intg integration " + verb + " <integration> --env <environment>."
-	ref, err := exactlyOneArgument(command.Flags().Args(), "name the integration to "+verb, "choreo intg integration list", recovery)
+	return resolvedEnvironmentFor(ctx, command, request, flags, "name the integration to "+verb,
+		"Run choreo intg integration "+verb+" <integration> --env <environment>.")
+}
+
+// resolvedEnvironmentFor is resolvedEnvironment for a command whose words do
+// not read as "integration <verb>": message is the refusal for a missing
+// argument and recovery the command line to run.
+func resolvedEnvironmentFor(ctx context.Context, command *cobra.Command, request module.Request,
+	flags *integrationEnvironmentFlags, message, recovery string) (integration, platform.Client, environment, error) {
+	ref, err := exactlyOneArgument(command.Flags().Args(), message, "choreo intg integration list", recovery)
 	if err != nil {
 		return integration{}, platform.Client{}, environment{}, err
 	}
@@ -736,7 +776,8 @@ func integrationRedeploy(command *cobra.Command, flags *integrationRedeployFlags
 				return result.Result{}, err
 			}
 			release, status = running.Release, running.Status
-			next = "Run choreo intg integration logs " + named + " --env " + env.ID + " to see what it does."
+			next = "Run choreo intg integration endpoint list " + named + " --env " + env.ID + " to see its URLs, or " +
+				"choreo intg integration logs " + named + " --env " + env.ID + " to see what it does."
 			if !seen {
 				next = "It read ACTIVE throughout, and no rollout was seen within " + restartGrace.String() +
 					"; run choreo intg integration deployment show " + named + " --env " + env.ID +

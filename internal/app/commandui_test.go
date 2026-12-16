@@ -33,7 +33,7 @@ import (
 )
 
 func TestCommandNamesAreDerivedFromTheShellCommandTree(t *testing.T) {
-	if got, want := app.CommandNames(), []string{"completion", "config", "context", "doctor", "help", "login", "logout", "module", "org", "product", "project", "skill", "version", "whoami"}; !slices.Equal(got, want) {
+	if got, want := app.CommandNames(), []string{"completion", "config", "context", "doctor", "github", "help", "login", "logout", "module", "org", "product", "project", "skill", "version", "whoami"}; !slices.Equal(got, want) {
 		t.Errorf("CommandNames() = %v, want %v", got, want)
 	}
 }
@@ -643,6 +643,7 @@ Start here
 
 Core commands
    context       Set up, select, and inspect the contexts commands run against.
+   github        Connect GitHub to the Choreo Cloud organization.
    login         Log in to the selected context, or create one when an issuer is named.
    logout        End the selected context's session.
    org           Show and change the organization the selected context runs within.

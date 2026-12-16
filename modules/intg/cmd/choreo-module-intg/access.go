@@ -42,7 +42,11 @@ var declaredScopes = []string{
 	"ipaas:integration:read", "ipaas:integration:create", "ipaas:integration:delete",
 	"ipaas:integration:build", "ipaas:integration:deploy",
 	"ipaas:repository:read", "ipaas:observability:log-read",
-	"ipaas:config:read", "cloud:resource-type:manage",
+	"ipaas:config:read", "ipaas:endpoint:read", "cloud:resource-type:manage",
+	// The Integration API writes a secret configurable, and a deploy's tracing
+	// token, to the secret manager with the caller's own token, which refuses
+	// one without this.
+	"cloud:secret:manage",
 }
 
 // clientFor asks the shell for access to the Integration API and

@@ -282,7 +282,7 @@ func commands() *cobratree.Tree {
 	deploymentListFlags.bind(deploymentListCommand, integrationProjectUsage)
 	deploymentShowCommand := newCommand("show <integration>", "Show what an integration runs in one environment.",
 		"choreo intg integration deployment show <integration> --env <environment>")
-	cobratree.ResultFields(deploymentShowCommand, "integration", "environment", "status", "release", "build",
+	cobratree.ResultFields(deploymentShowCommand, "integration", "environment", "status", "reason", "release", "build",
 		"commit", "deployed", "schedule", ConsoleField, NextField)
 	showDeploymentFlags := &integrationEnvironmentFlags{}
 	deploymentShowCommand.Flags().StringVar(&showDeploymentFlags.env, "env", "",
@@ -291,6 +291,20 @@ func commands() *cobratree.Tree {
 	markRequired(deploymentShowCommand, "env")
 	deploymentCommand.AddCommand(deploymentListCommand, deploymentShowCommand)
 	integrationCommand.AddCommand(deploymentCommand)
+
+	endpointCommand := newCommand("endpoint", "See the URLs an integration's endpoints answer at in each environment.",
+		"choreo intg integration endpoint list <integration> --env <environment>")
+	endpointListCommand := newCommand("list <integration>",
+		"List an integration's endpoints in one environment, with their project, organization and public URLs.",
+		"choreo intg integration endpoint list <integration> --env <environment>")
+	cobratree.ResultFields(endpointListCommand, "integration", "environment", "count", "rows", NextField)
+	endpointListFlags := &integrationEnvironmentFlags{}
+	endpointListCommand.Flags().StringVar(&endpointListFlags.env, "env", "",
+		"The environment to read the endpoints in; choreo intg environment list shows the ids.")
+	endpointListFlags.projectFlag.bind(endpointListCommand, integrationProjectUsage)
+	markRequired(endpointListCommand, "env")
+	endpointCommand.AddCommand(endpointListCommand)
+	integrationCommand.AddCommand(endpointCommand)
 
 	linkCommand := newCommand("link", "Work with the links that fill an integration's configurables with its project's other endpoints.",
 		"choreo intg integration link list <integration>",
@@ -327,6 +341,34 @@ func commands() *cobratree.Tree {
 	linkCommand.AddCommand(linkListCommand, linkCreateCommand, linkDeleteCommand)
 	integrationCommand.AddCommand(linkCommand)
 
+	configurableCommand := newCommand("configurable",
+		"Work with the values an integration's configurables take in each environment.",
+		"choreo intg integration configurable list <integration> --env <environment>",
+		"choreo intg integration configurable update <integration> --env <environment> --configurable <key> --value <value>")
+	configurableListCommand := newCommand("list <integration>",
+		"List an integration's configurables and the values they take in one environment, secrets left out.",
+		"choreo intg integration configurable list <integration> --env <environment>")
+	cobratree.ResultFields(configurableListCommand, "integration", "environment", "count", "rows", NextField)
+	configurableListFlags := &integrationEnvironmentFlags{}
+	configurableListCommand.Flags().StringVar(&configurableListFlags.env, "env", "",
+		"The environment whose values to list; choreo intg environment list shows the ids.")
+	configurableListFlags.projectFlag.bind(configurableListCommand, integrationProjectUsage)
+	markRequired(configurableListCommand, "env")
+	cobratree.WithTimeout(configurableListCommand, linkDeadline)
+	configurableUpdateCommand := newCommand("update <integration>",
+		"Change the value one configurable of an integration takes in one environment, which restarts it there.",
+		"choreo intg integration configurable update <integration> --env <environment> --configurable <key> --value <value>",
+		"choreo intg integration configurable update <integration> --env <environment> --configurable <key> "+
+			"--secret-variable CHOREO_INTG_<NAME>")
+	cobratree.ResultFields(configurableUpdateCommand, "integration", "environment", "configurable", "secret", "status",
+		NextField)
+	configurableUpdateFlagsValue := &configurableUpdateFlags{}
+	configurableUpdateFlagsValue.bind(configurableUpdateCommand)
+	markRequired(configurableUpdateCommand, "env", "configurable")
+	cobratree.WithTimeout(configurableUpdateCommand, waitDeadline)
+	configurableCommand.AddCommand(configurableListCommand, configurableUpdateCommand)
+	integrationCommand.AddCommand(configurableCommand)
+
 	return cobratree.New(root).
 		Handle(statusCommand, status).
 		Handle(projectListCommand, projectList(projectListCommand)).
@@ -349,9 +391,12 @@ func commands() *cobratree.Tree {
 		Handle(deploymentListCommand, deploymentList(deploymentListCommand, deploymentListFlags)).
 		Handle(deploymentShowCommand, deploymentShow(deploymentShowCommand, showDeploymentFlags)).
 		Handle(integrationLogsCommand, integrationLogs(integrationLogsCommand, integrationLogsFlagsValue)).
+		Handle(endpointListCommand, endpointList(endpointListCommand, endpointListFlags)).
 		Handle(linkListCommand, linkList(linkListCommand, linkListFlags)).
 		Handle(linkCreateCommand, linkCreate(linkCreateCommand, linkCreateFlagsValue)).
-		Handle(linkDeleteCommand, linkDelete(linkDeleteCommand, linkDeleteFlagsValue))
+		Handle(linkDeleteCommand, linkDelete(linkDeleteCommand, linkDeleteFlagsValue)).
+		Handle(configurableListCommand, configurableList(configurableListCommand, configurableListFlags)).
+		Handle(configurableUpdateCommand, configurableUpdate(configurableUpdateCommand, configurableUpdateFlagsValue))
 }
 
 // projectFields and buildFields are the members of the results more than one

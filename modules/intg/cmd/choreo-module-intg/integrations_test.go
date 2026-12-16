@@ -258,8 +258,7 @@ func TestIntegrationCreateMapsEveryTypeAndRuntime(t *testing.T) {
 		"mcp-server": "deployment/mcp-server",
 	}
 	runtimes := map[string]string{
-		"wso2-integrator": "ballerina-buildpack-builder", "wso2-integrator-mi": "mi-buildpack-builder",
-		"dockerfile": "dockerfile-builder",
+		"wso2-integrator": "ballerina-buildpack-builder", "dockerfile": "dockerfile-builder",
 	}
 	for kind, integrationType := range types {
 		for runtime, workflow := range runtimes {
@@ -323,6 +322,7 @@ func TestIntegrationCreateRefusesAnIncompleteCommandLine(t *testing.T) {
 		"no branch":       without("--branch"),
 		"unknown type":    append([]string{"x"}, append(without("--type")[1:], "--type", "service")...),
 		"unknown runtime": append([]string{"x"}, append(without("--runtime")[1:], "--runtime", "java")...),
+		"mi runtime":      append([]string{"x"}, append(without("--runtime")[1:], "--runtime", "wso2-integrator-mi")...),
 		"plain http repo": append([]string{"x"}, append(without("--repo")[1:], "--repo", "http://github.com/acme/x")...),
 		"uppercase name":  append([]string{"Order_API"}, base...),
 	}

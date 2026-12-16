@@ -37,6 +37,13 @@ import (
 // the way a hand-maintained list does.
 const connectVerb = "connect"
 
+// shellConnectGroups are the shell's own command groups that serve a connect
+// of their own, such as "choreo github connect", which authorizes GitHub for
+// every product. They are no product's namespace, so a module naming their
+// connect names the shell's command, not one of its own under a wrong
+// namespace.
+var shellConnectGroups = map[string]bool{"github": true}
+
 // helpFlag is the flag Cobra gives every command whether or not it declares
 // one, spelled the way a reader runs it. It is not read from the constant a
 // parser matches flags against because that constant does not carry the
@@ -164,7 +171,7 @@ func commandViolations(file, literal, namespace string, checks []commandCheck) [
 	for _, check := range checks {
 		for _, match := range check.pattern.FindAllStringSubmatch(literal, -1) {
 			named := match[1]
-			if named == namespace {
+			if named == namespace || check.word == connectVerb && shellConnectGroups[named] {
 				continue
 			}
 			violations = append(violations, fmt.Sprintf(

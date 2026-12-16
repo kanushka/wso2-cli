@@ -273,10 +273,10 @@ func (s sessionSource) orRenewalNeedsBrowser(request Request, err error) error {
 	if !errors.As(err, &unavailable) {
 		return err
 	}
-	recovery := fmt.Sprintf("Run choreo login --only %s where a browser can open. If that login still "+
+	recovery := fmt.Sprintf("Run %s where a browser can open. If that login still "+
 		"cannot serve this command, this user's groups map to no role at %s that carries %s and an "+
 		"administrator has to grant one; logging in again will not change that.",
-		s.product, s.issuer, scopeList(request.Scopes))
+		s.productLogin(), s.issuer, scopeList(request.Scopes))
 	refusal := denial("auth.reauthorization_required",
 		fmt.Sprintf("the %q product has a session under this context, but the identity provider "+
 			"would not renew it to the permissions the module asked for (%s), and authorizing the "+
@@ -301,9 +301,19 @@ func (s sessionSource) orSessionRequired(err error) error {
 		return err
 	}
 	refusal := SessionRequired(s.namespace, s.product)
-	refusal.Guidance = fmt.Sprintf("Run choreo login --only %s before this command; %s asked that no "+
-		"browser open.", s.product, unavailable.Control)
+	refusal.Guidance = fmt.Sprintf("Run %s before this command; %s asked that no "+
+		"browser open.", s.productLogin(), unavailable.Control)
 	return refusal
+}
+
+// productLogin is the login that authorizes this product's session: its own,
+// or for the platform session, which no context records and so no --only can
+// name, the full login that ends it for the next command to establish.
+func (s sessionSource) productLogin() string {
+	if s.product == contexts.PlatformKey {
+		return "choreo login --context " + s.contextName
+	}
+	return "choreo login --only " + s.product
 }
 
 // mintUnderLock derives access under the session's rotation lock.
@@ -388,10 +398,25 @@ func (s sessionSource) derive(request Request, now time.Time) (Grant, error) {
 	return Grant{Token: issued.AccessToken, ExpiresAt: issued.expiry(facts, now)}, nil
 }
 
-// orReauthorize turns a refusal to narrow into a request to authorize the
-// product again, when this source has a way to. Every other refusal, and a
-// narrowing refusal for the login session, passes through unchanged.
+// sessionDrifted is renew's refusal for a stored session established for
+// another client, resource or scope set than the record now names. A record
+// changes under every stored session when a release adds a scope to it, as the
+// platform record's did.
+type sessionDrifted struct{ refusal Denial }
+
+func (d sessionDrifted) Error() string { return d.refusal.Error() }
+func (d sessionDrifted) Unwrap() error { return d.refusal }
+
+// orReauthorize turns a refusal to narrow, or a session established for
+// another record, into a request to authorize the product again, when this
+// source has a way to: the session is not presented, and the product is
+// authorized for the record as it is now. Every other refusal, and either
+// refusal for the login session, passes through unchanged.
 func (s sessionSource) orReauthorize(err error) error {
+	var drifted sessionDrifted
+	if s.establish != nil && errors.As(err, &drifted) {
+		return reauthorize{refusal: drifted.refusal}
+	}
 	var refused Denial
 	if s.establish != nil && errors.As(err, &refused) && refused.Problem.Code == "auth.narrowing_unavailable" {
 		return reauthorize{refusal: err}
@@ -485,11 +510,11 @@ func (s sessionSource) renew(ctx context.Context, scopes []string, now time.Time
 		// sorted namespace. The stored session then answers for scopes and a
 		// client it was never authorized for, and presenting it here would
 		// hand this product another product's authority.
-		return tokenResponse{}, denial("auth.login_required",
+		return tokenResponse{}, sessionDrifted{refusal: denial("auth.login_required",
 			fmt.Sprintf("the stored session for the %q product was established for a different "+
 				"product", s.namespace),
 			fmt.Sprintf("Run choreo login --only %s to authorize this product, or choreo login to "+
-				"authorize every product.", s.product))
+				"authorize every product.", s.product))}
 	}
 
 	endpoint, err := tokenEndpoint(ctx, s.client, s.issuer, s.issuerID)

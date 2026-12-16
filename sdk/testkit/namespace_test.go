@@ -101,6 +101,22 @@ func TestOwnNamespaceViolationsCatchesConnectNamedUnderAnotherNamespace(t *testi
 	}
 }
 
+// TestOwnNamespaceViolationsLeavesTheShellsGitHubConnectAlone covers the
+// shell's own "choreo github connect", which a module names to recover a
+// private repository create: github is a shell command group, not a product's
+// namespace.
+func TestOwnNamespaceViolationsLeavesTheShellsGitHubConnectAlone(t *testing.T) {
+	dir := writeFixture(t, `const recovery = "Run choreo github connect, then run this command again."`)
+
+	violations, err := testkit.OwnNamespaceViolations("identity", fixtureTree(), dir)
+	if err != nil {
+		t.Fatalf("OwnNamespaceViolations returned %v", err)
+	}
+	if len(violations) != 0 {
+		t.Fatalf("choreo github connect was reported: %v", violations)
+	}
+}
+
 // TestOwnNamespaceViolationsCatchesTheHelpFlagNamedUnderAnotherNamespace covers
 // the third damaged line from the same incident: "choreo account --help" no
 // longer refers to a self-report this module owns. The help flag is derived

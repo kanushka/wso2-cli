@@ -623,3 +623,72 @@ func TestAStoredTokenCarryingTheIdentityScopesIsStillServed(t *testing.T) {
 		t.Fatal("the broker did not serve the stored access token")
 	}
 }
+
+// driftedSiblingBroker is siblingBroker on a deployment whose sibling session
+// was stored for a scope set the product record no longer carries, as one is
+// when a release adds a scope to the record.
+func driftedSiblingBroker(t *testing.T, namespace string) (browserDeployment, *auth.Broker) {
+	t.Helper()
+	deployment := thunderLikeDeployment(t, false)
+	broker := siblingBroker(t, deployment)
+	if namespace != siblingNamespace {
+		broker.Selection.Identity.Products[namespace] = broker.Selection.Identity.Products[siblingNamespace]
+		delete(broker.Selection.Identity.Products, siblingNamespace)
+		broker.Namespace = namespace
+	}
+	seeded := deployment.issuer.SeedSessionFor([]string{siblingScope}, siblingAudience)
+	if err := (session.Store{StateRoot: deployment.stateRoot}).Save(contexts.ProductSessionRef(sessionRef, namespace),
+		session.Session{Issuer: deployment.issuer.URL, RefreshToken: seeded, Strategy: contexts.StrategySibling,
+			ClientID: "wso2cli", Scopes: []string{"retired"}, Bound: true, Resource: siblingAudience}); err != nil {
+		t.Fatal(err)
+	}
+	return deployment, broker
+}
+
+// A session stored for a scope set the record no longer carries is not
+// presented, and not refused either when the product's session can be
+// established: it is authorized again, once, for the record as it is now.
+func TestASiblingSessionStoredForAnOlderScopeSetIsAuthorizedAgain(t *testing.T) {
+	deployment, broker := driftedSiblingBroker(t, siblingNamespace)
+	calls := 0
+	broker.EstablishSession = func(access contexts.ProductAccess) error {
+		calls++
+		seeded := deployment.issuer.SeedSessionFor(access.Scopes, access.Resource)
+		return session.Store{StateRoot: deployment.stateRoot}.Save(access.SessionRef,
+			session.Session{Issuer: access.Issuer, RefreshToken: seeded, Strategy: access.Strategy,
+				ClientID: access.ClientID, Scopes: access.Scopes, Bound: true, Resource: access.Resource})
+	}
+
+	grant, err := broker.Acquire(auth.Request{Audience: siblingAudience, Scopes: []string{siblingScope}})
+	if err != nil {
+		t.Fatalf("acquire: %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("hook called %d times, want exactly once", calls)
+	}
+	if active, scopes, _ := deployment.issuer.Introspect(t, grant.Token); !active || !slices.Equal(scopes, []string{siblingScope}) {
+		t.Fatalf("token active %v scopes %v", active, scopes)
+	}
+}
+
+// The platform session has no login of its own to name: choreo login --only
+// cloud refuses, because no context records it. Where it cannot be
+// authorized again in the command, the refusal names the login that ends it,
+// so the next command establishes it.
+func TestAPlatformSessionThatCannotBeAuthorizedAgainNamesAFullLogin(t *testing.T) {
+	_, broker := driftedSiblingBroker(t, contexts.PlatformKey)
+	broker.EstablishSession = func(contexts.ProductAccess) error {
+		return auth.BrowserUnavailable{Control: "--no-input"}
+	}
+
+	_, err := broker.Acquire(auth.Request{Audience: siblingAudience, Scopes: []string{siblingScope}})
+
+	var denial auth.Denial
+	if !errors.As(err, &denial) || denial.Problem.Code != "auth.reauthorization_required" {
+		t.Fatalf("got %v, want auth.reauthorization_required", err)
+	}
+	reported := denial.Reported().Recovery
+	if containsText(reported, "--only") || !containsText(reported, "choreo login --context") {
+		t.Fatalf("the recovery does not name a full login: %s", reported)
+	}
+}

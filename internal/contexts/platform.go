@@ -29,8 +29,12 @@ const PlatformAudience = "urn:wso2:cloud"
 
 // PlatformScopes are the permissions the platform access asks for. A role
 // that lacks one is not refused at sign-in: ThunderID leaves it out of the
-// token, and the platform service refuses the call.
-var PlatformScopes = []string{"cloud:project:create", "cloud:project:delete", "cloud:project:read"}
+// token, and the platform service refuses the call. ipaas:repository:connect
+// is not the platform service's: choreo github connect binds GitHub through
+// the Integration service, which takes this token under the same resource
+// server.
+var PlatformScopes = []string{"cloud:project:create", "cloud:project:delete", "cloud:project:read",
+	"ipaas:repository:connect"}
 
 // HasPlatform reports whether the account reaches Choreo Cloud's platform
 // service: a Choreo Cloud context that signs in interactively.

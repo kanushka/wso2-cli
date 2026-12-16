@@ -264,8 +264,32 @@ func commands() *cobratree.Tree {
 	cobratree.ResultFields(agentLogsCommand, "agent", "environment", "since", "lines", "log", NextField)
 	agentLogsFlagsValue.bind(agentLogsCommand)
 
+	apiKeyGroup := newCommand("api-key", "Manage the API keys callers send to an agent's endpoint in X-API-Key.",
+		"choreo am agent api-key create <agent> --name <name> --key-file <path>",
+		"choreo am agent api-key list <agent>")
+	apiKeyListFlags := &apiKeyFlags{}
+	apiKeyListCommand := newCommand("list <agent>", "List an agent's API keys, masked.",
+		"choreo am agent api-key list <agent>")
+	cobratree.ResultFields(apiKeyListCommand, "agent", "environment", "count", "rows", NextField)
+	apiKeyListFlags.bind(apiKeyListCommand)
+	apiKeyCreateFlagsValue := &apiKeyCreateFlags{}
+	apiKeyCreateCommand := newCommand("create <agent>",
+		"Create an API key for an agent's endpoint and write it to a file, never to the output.",
+		"choreo am agent api-key create <agent> --name ticket-intake --key-file /tmp/agent-key")
+	cobratree.ResultFields(apiKeyCreateCommand, "agent", "environment", "name", "keyFile", "gatewayConnected",
+		NextField)
+	apiKeyCreateFlagsValue.bind(apiKeyCreateCommand)
+	markRequired(apiKeyCreateCommand, "name", "key-file")
+	apiKeyDeleteFlagsValue := &apiKeyDeleteFlags{}
+	apiKeyDeleteCommand := newCommand("delete <agent> <name>", "Delete one of an agent's API keys, so callers sending it are refused.",
+		"choreo am agent api-key delete <agent> <name>")
+	cobratree.ResultFields(apiKeyDeleteCommand, "agent", "environment", "name", "revoked", NextField)
+	apiKeyDeleteFlagsValue.bind(apiKeyDeleteCommand)
+	apiKeyGroup.AddCommand(apiKeyListCommand, apiKeyCreateCommand, apiKeyDeleteCommand)
+
 	agentCommand.AddCommand(agentListCommand, agentShowCommand, agentCreateCommand, agentDeployCommand,
-		agentBuildCommand, agentDeploymentCommand, llmGroup, mcpGroup, agentChatCommand, agentLogsCommand)
+		agentBuildCommand, agentDeploymentCommand, llmGroup, mcpGroup, apiKeyGroup, agentChatCommand,
+		agentLogsCommand)
 	root.AddCommand(agentCommand)
 
 	// Projects are the shell's (choreo project, ADR 0028), so this module has no
@@ -296,7 +320,10 @@ func commands() *cobratree.Tree {
 		Handle(deploymentListCommand, deploymentList(deploymentListCommand, deploymentListFlags)).
 		Handle(deploymentShowCommand, deploymentShow(deploymentShowCommand, deploymentShowFlagsValue)).
 		Handle(agentChatCommand, agentChat(agentChatCommand, chatFlagsValue)).
-		Handle(agentLogsCommand, agentLogs(agentLogsCommand, agentLogsFlagsValue))
+		Handle(agentLogsCommand, agentLogs(agentLogsCommand, agentLogsFlagsValue)).
+		Handle(apiKeyListCommand, apiKeyList(apiKeyListCommand, apiKeyListFlags)).
+		Handle(apiKeyCreateCommand, apiKeyCreate(apiKeyCreateCommand, apiKeyCreateFlagsValue)).
+		Handle(apiKeyDeleteCommand, apiKeyDelete(apiKeyDeleteCommand, apiKeyDeleteFlagsValue))
 }
 
 // boundCommand is a command and the handler that answers it.

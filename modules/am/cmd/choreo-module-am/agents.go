@@ -261,7 +261,9 @@ type agentCreateFlags struct {
 func (f *agentCreateFlags) bind(command *cobra.Command) {
 	f.projectFlag.bind(command)
 	flags := command.Flags()
-	flags.StringVar(&f.repo, "repo", "", "The agent's GitHub repository, such as https://github.com/wso2/cloud-samples.")
+	flags.StringVar(&f.repo, "repo", "", "The agent's GitHub repository, such as https://github.com/wso2/cloud-samples. "+
+		"A private repository needs the Choreo Cloud app installed on its owner on GitHub, then "+
+		"choreo github connect.")
 	flags.StringVar(&f.branch, "branch", "", "The branch to build.")
 	flags.StringVar(&f.path, "path", "", "The agent's folder in the repository, such as customer-support-agent/agent.")
 	flags.StringVar(&f.language, "language", "", "The buildpack language, such as python.")
@@ -402,9 +404,21 @@ func agentCreate(command *cobra.Command, flags *agentCreateFlags) module.Handler
 		if err != nil {
 			return result.Result{}, err
 		}
+		// A private GitHub repository is reached through the Choreo GitHub App
+		// installed on its owner. The check comes before the create, so a
+		// missing installation creates nothing.
+		private := false
+		if repository, onGitHub := parseGitHubRepository(flags.repo); onGitHub && repository.isPrivate(ctx) {
+			installation, err := githubInstallationFor(ctx, client, repository, request.Context.Endpoint)
+			if err != nil {
+				return result.Result{}, err
+			}
+			body["githubApp"] = githubAppSource(repository, installation)
+			private = true
+		}
 		var created agent
 		if err := client.Post(ctx, projectPath(request, project)+"/agents", body, &created); err != nil {
-			return result.Result{}, agentCreateFailed(err, name, project, request.Context.Endpoint)
+			return result.Result{}, agentCreateFailed(err, name, project, request.Context.Endpoint, private)
 		}
 		report := result.New(AgentCreatedSchema).
 			With("name", "Name", name).
@@ -420,11 +434,28 @@ func agentCreate(command *cobra.Command, flags *agentCreateFlags) module.Handler
 	}
 }
 
-// agentCreateFailed states a refused create, telling a taken name from the
-// rest.
-func agentCreateFailed(err error, name, project, endpoint string) error {
+// agentCreateFailed states a refused create, telling a taken name and a
+// lapsed GitHub authorization from the rest. Agent Manager rolls back a create
+// whose private repository it could not link, so nothing is left to delete.
+func agentCreateFailed(err error, name, project, endpoint string, private bool) error {
 	var refusal agentmanager.Failure
-	if errors.As(err, &refusal) && refusal.Status == http.StatusConflict && refusal.Code != "ENVIRONMENT_HAS_NO_GATEWAY" {
+	isRefusal := errors.As(err, &refusal)
+	if isRefusal && refusal.Status == http.StatusConflict && namesGitHubAuthRequired(refusal) {
+		return problem.New(problem.CategoryAuthPolicy, "am.github_auth_required",
+			"Choreo could not link the private repository because it holds no current GitHub authorization for "+
+				"you, so the agent "+name+" was not created").
+			WithRecovery(githubConnectRecovery)
+	}
+	if private && isRefusal && refusal.Status >= http.StatusInternalServerError {
+		// Agent Manager on Choreo Cloud answers a lapsed GitHub authorization
+		// with a bare 500, so a failed private create names the likely cause.
+		return problem.New(problem.CategoryProductService, "am.product_failed",
+			"AI & Agent Management could not create the agent "+name+" in the "+project+" project from the private "+
+				"repository: "+refusalWords(refusal)).
+			WithRecovery("The usual cause is that Choreo holds no current GitHub authorization for you. " +
+				githubConnectRecovery)
+	}
+	if isRefusal && refusal.Status == http.StatusConflict && refusal.Code != "ENVIRONMENT_HAS_NO_GATEWAY" {
 		// Agent names are unique across the organization, not the project
 		// (agent_manager.go, CreateAgent), so the agent may be in another.
 		return problem.New(problem.CategoryConflict, "am.agent_exists",
@@ -434,4 +465,12 @@ func agentCreateFailed(err error, name, project, endpoint string) error {
 				"am agent list --project " + project + " to see this project's agents.")
 	}
 	return callFailed(err, "create the agent "+name+" in the "+project+" project", endpoint, projectListRecovery)
+}
+
+// namesGitHubAuthRequired reports whether a refusal is git-app-service's
+// github-auth-required, which Agent Manager may pass on as its code or its
+// message.
+func namesGitHubAuthRequired(refusal agentmanager.Failure) bool {
+	stated := strings.ToLower(strings.ReplaceAll(refusal.Code+" "+refusal.Message, "_", "-"))
+	return strings.Contains(stated, githubAuthRequired)
 }

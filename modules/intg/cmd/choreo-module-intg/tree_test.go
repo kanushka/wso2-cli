@@ -94,15 +94,18 @@ func TestEveryExampleRunsAsWritten(t *testing.T) {
 // an agent need not learn them from a refusal.
 func TestTheFlagsACommandNeedsAreMarkedRequired(t *testing.T) {
 	want := map[string][]string{
-		"integration create":          {"type", "runtime", "repo", "branch"},
-		"integration deploy":          nil,
-		"integration promote":         {"from", "to"},
-		"integration stop":            {"env"},
-		"integration redeploy":        {"env"},
-		"integration logs":            {"env"},
-		"integration deployment show": {"env"},
-		"integration link create":     {"configurable", "endpoint"},
-		"integration link delete":     {"configurable"},
+		"integration create":              {"type", "runtime", "repo", "branch"},
+		"integration deploy":              nil,
+		"integration promote":             {"from", "to"},
+		"integration stop":                {"env"},
+		"integration redeploy":            {"env"},
+		"integration logs":                {"env"},
+		"integration deployment show":     {"env"},
+		"integration endpoint list":       {"env"},
+		"integration link create":         {"configurable", "endpoint"},
+		"integration link delete":         {"configurable"},
+		"integration configurable list":   {"env"},
+		"integration configurable update": {"env", "configurable"},
 	}
 	for _, command := range commands().Declare().Commands {
 		path := strings.Join(command.Path, " ")

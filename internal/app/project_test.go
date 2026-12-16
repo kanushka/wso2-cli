@@ -407,3 +407,42 @@ func TestProjectCommandsNeedingDifferentScopesShareOnePlatformSession(t *testing
 			login.errOut)
 	}
 }
+
+// storeOldPlatformScopes rewrites the stored platform session to what a
+// shell released before the platform record carried its last scope left
+// behind: the same session, recorded for the scope set the record had then.
+func storeOldPlatformScopes(t *testing.T, login *cloudLogin) {
+	t.Helper()
+	ref := contexts.ProductSessionRef(cloudContext(t, login.shell).CredentialRef, contexts.PlatformKey)
+	store := session.Store{StateRoot: login.shell.StateRoot}
+	stored, err := store.Load(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored.Scopes = contexts.PlatformScopes[:len(contexts.PlatformScopes)-1]
+	if err := store.Save(ref, stored); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A release that adds a scope to the platform record changes the record
+// under every platform session already stored. The next project command
+// authorizes the platform again for the record as it is now, as the first
+// project command after a login would, rather than refusing the session as
+// another product's.
+func TestAPlatformSessionStoredForAnOlderScopeSetIsAuthorizedAgain(t *testing.T) {
+	login, _ := newSignedInProjects(t, "retail", "Retail")
+	login.run(t, "project", "list")
+	storeOldPlatformScopes(t, login)
+
+	login.run(t, "project", "list")
+
+	ref := contexts.ProductSessionRef(cloudContext(t, login.shell).CredentialRef, contexts.PlatformKey)
+	stored, err := session.Store{StateRoot: login.shell.StateRoot}.Load(ref)
+	if err != nil || !slices.Equal(stored.Scopes, contexts.PlatformScopes) {
+		t.Errorf("platform session = %+v, %v; want it authorized again for %v", stored, err, contexts.PlatformScopes)
+	}
+	if login.opened != 0 {
+		t.Errorf("the browser opened %d times; the platform session comes from the device secret", login.opened)
+	}
+}

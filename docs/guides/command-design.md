@@ -132,6 +132,17 @@ so a secret a command needs reaches it by variable name. A token a command
 returns on purpose, such as `apim api token create` or `apim gateway register`,
 is shown once, with a note on standard error, and is written nowhere.
 
+A lasting key minted for another component to call with, such as an agent's
+endpoint API key, is never shown: a coding agent running the command would
+read it. It is written to the file `--key-file <path>` names, readable only by
+its owner, and an existing file is refused. The result names the file, and
+the next step hands the key on without printing it:
+`CHOREO_INTG_AGENT_API_KEY="$(cat <path>)" choreo intg integration configurable update ... --secret-variable CHOREO_INTG_AGENT_API_KEY`.
+
+| Do | Don't |
+| --- | --- |
+| `choreo am agent api-key create <agent> --name <name> --key-file <path>` | Show the minted key in the result, or offer a flag that prints only the key |
+
 ### 7. Destructive commands ask, and `--yes` answers in advance
 
 A destructive command asks at a terminal, naming what is about to go.

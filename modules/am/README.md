@@ -78,6 +78,9 @@ choreo context product add am --url <agent management API URL> --gateway <observ
 | `choreo am agent llm list <agent>` / `show <agent> <name>` | Lists the agent's LLM bindings, or shows one by name: the provider, the environments and the variables it injects. |
 | `choreo am agent mcp create <agent> --name <NAME> --proxy <proxy-id>` | Binds an MCP proxy to the agent where the project's pipeline starts. AI & Agent Management injects `<NAME>_URL` and `<NAME>_API_KEY`. A project's proxy must be `Deployed` in that environment first. It takes effect on the next `agent deploy`. |
 | `choreo am agent mcp list <agent>` / `show <agent> <name>` | Lists the agent's MCP bindings, or shows one by name. |
+| `choreo am agent api-key list <agent>` | Lists the agent's lasting API keys, masked, with status and expiry. The console's short-lived test keys are left out. `--env` names the environment, by default where the pipeline starts. |
+| `choreo am agent api-key create <agent> --name <name> --key-file <path>` | Creates an API key that callers send in `X-API-Key` to the agent's endpoint in one environment (`--env`, by default where the pipeline starts). The key is written only to `--key-file`, mode 0600; the result names the file and never carries the key. A file that already exists, a folder that does not, or a name the agent already has is refused before anything is created. |
+| `choreo am agent api-key delete <agent> <name>` | Revokes one key, asking first unless `--yes` is given. Callers sending it are refused from then on. |
 | `choreo am agent chat <agent> --message <text>` | Sends one message to a running chat agent and shows its reply, as the console's Try It does: it issues the caller's short-lived test API key for the environment and posts `{session_id, message, context}` to the agent's `/chat` with the key in `X-API-Key`. The key is never shown, and the agent is never sent the platform token. `--session <id>` continues a conversation; without it the command starts a new one and shows its id. `--env` names the environment, by default where the pipeline starts. While the gateway cannot reach the agent (502 or 503) the message is sent again; a 504 means the agent got it and was slow to answer, so it is not sent again, and the agent's logs show what it did. |
 | `choreo am agent logs <agent>` | Shows what the agent logged in one environment (`--env`, by default where the pipeline starts), read from the observer. `--since <duration>` (default `1h`, at most 14 days) sets the window, and `--tail <n>` (default 100; 0 for every line, up to 1000) keeps the newest lines, at most 1000. |
 
@@ -99,6 +102,17 @@ Choreo Cloud login records when the environment names its console.
 The lowest environment is where the context project's deployment pipeline
 starts, or, with no project selected, where any of the organization's
 pipelines starts.
+
+An agent's API key goes to a file so the person or coding agent running the
+command never sees it, and is handed on from there without being printed, for
+example to an integration's secret configurable:
+
+```sh
+choreo am agent api-key create triage-agent --name ticket-intake --key-file /tmp/triage-key
+CHOREO_INTG_AGENT_API_KEY="$(cat /tmp/triage-key)" choreo intg integration configurable update ticket-api \
+  --env development --configurable agentApiKey --secret-variable CHOREO_INTG_AGENT_API_KEY
+rm /tmp/triage-key
+```
 
 The key a provider forwards upstream never goes on the command line. Export it
 in your own terminal and name the variable:

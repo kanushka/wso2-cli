@@ -99,6 +99,12 @@ type Shell struct {
 	// points it at a local server.
 	PlatformURL string
 
+	// IntegrationURL overrides where Choreo Cloud's Integration service
+	// answers for the shell's own calls to it (choreo github connect). It is
+	// empty in production, where the context's environment gives it; a test
+	// points it at a local server.
+	IntegrationURL string
+
 	// log is this invocation's diagnostic log. It is a pointer because the
 	// flag that turns it on is parsed after the command tree that the call
 	// sites hang off has been built, and because every Shell method takes its
